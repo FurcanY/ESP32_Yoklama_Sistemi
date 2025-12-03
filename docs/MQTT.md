@@ -19,7 +19,7 @@ ESP32'de kullanmak için 3 temel şeyin bilinmesi gerekir
 
 3) Subscriber
 - mesajı dinleyen cihazır
-- esp32 cihaı olabilir
+- esp32 cihazı olabilir
 
 ---
 
@@ -103,4 +103,7 @@ MQTT_EVENT_DATA:
 `check_mqtt_update` fonskiyonu ile `main_func` içerisinde polling yaparak güncelleme kontrolü yapılıyor. 
 
 Bu daha sonra profesyonel bir yaklaşım ile değiştirilmelidir.
+
+Daha profesyonel bir yaklaşım için:
+    [BAKINIZ!](/docs/FreeRTOS_Queue.md)
 
