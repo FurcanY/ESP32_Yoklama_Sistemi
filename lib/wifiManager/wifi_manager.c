@@ -6,6 +6,16 @@
 
 static const char *TAG = "WIFI_MANAGER";
 
+
+
+// -------------- EVENT GROUP TANIMLARI --------------
+/* Wi-Fi bağlantı durumunu senkronize etmek için Event Group kullanıyoruz.
+   Bu sayede main dosyasında "IP alana kadar bekle" diyebiliriz.
+*/
+EventGroupHandle_t s_wifi_event_group;
+#define WIFI_CONNECTED_BIT BIT0
+
+
 // -------------- WIFI ISLEMLERI --------------
 
 
@@ -33,6 +43,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,int32_t ev
     // wifi bağlantısı kesildiğinde tekrar bağlanma isteği gönderir
     else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         esp_wifi_connect();
+        // Bağlantı koptuğu için ilgili biti temizle (Bağlı değil)
+        xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
         ESP_LOGI(TAG, "WiFi koptu, tekrar deneniyor...");
     } 
 
@@ -40,6 +52,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,int32_t ev
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "IP Alındı: " IPSTR, IP2STR(&event->ip_info.ip));
+        // IP alındığına göre "Bağlandı" bitini set et
+        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
     }
 }
 
@@ -69,6 +83,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,int32_t ev
 
 void wifi_init_sta(void) {
     
+    // Event Group nesnesini oluştur
+    s_wifi_event_group = xEventGroupCreate();
+
+
     esp_netif_init();
     esp_event_loop_create_default();
     esp_netif_create_default_wifi_sta();

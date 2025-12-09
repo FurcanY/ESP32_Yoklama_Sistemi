@@ -1,108 +1,169 @@
 #include "mqttManager.h"
 #include "esp_log.h"
-#include "config.h" // gerekli olan bilgiler buradan aktarılır
+#include "config.h" 
 #include "mqtt_client.h"
+#include "cJSON.h"
+#include "nvs_flash.h"
+#include "nvs.h"
 
-static const char *TAG = "MQTT_MANAGER"; // Log etiket adı
+static const char *TAG = "MQTT_MANAGER";
+static esp_mqtt_client_handle_t mqtt_client = NULL;
 
-/*
-    MQTT İLE OTA GÜNCELLEME İÇİN GEREKLİ FONKSİYONLAR
-    1. MQTT BAĞLANTI VE ABONE OLUMLARI
-    2. MQTT MESAJ GELDİĞİNDE OTA İŞLEMİNİ TETİKLEME
-
-    Tetiklenme sonucu ota_trigger_flag true olur ve main.c içerisindeki check_mqtt_update fonksiyonu ile
-    ota_update_check fonksiyonu çağrrılır. Bu işlem şuan pooling ile yapılmaktadır.
-
-    Daha sonra isterseniz:
-    - MQTT mesajı geldiğinde direk olarak ota işlemini başlatabilirsiniz.
-    - FreeRTOS task ile bu işlemi yapabilirsiniz.
+volatile bool ota_trigger_flag = false;
+uint16_t config_poll_interval = 5000; // Varsayılan değer
 
 
+
+/* NVS'e Veri Yaz (Backend'den yeni ayar gelince çalışır)
 */
-volatile bool ota_trigger_flag = false;  // OTA işlemi tetikleme bayrağı
+void save_config_to_nvs(const char* key, uint16_t value) {
+    nvs_handle_t my_handle;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &my_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS Acilamadi (%s)", esp_err_to_name(err));
+        return;
+    }
 
+    err = nvs_set_u16(my_handle, key, value);
+    if (err == ESP_OK) {
+        err = nvs_commit(my_handle);
+        ESP_LOGI(TAG, "NVS Guncellendi: %s -> %d", key, value);
+    }
+    nvs_close(my_handle);
+}
 
-/*
-    --- MQTT EVENT HANDLER ---
-
-    MQTT olaylarını yönetir.
-    Bağlantı kurulduğunda belirtilen konuya abone olur.
-    MQTT başlattığımızda bu fonksiyon tetiklenmiş olur. 
-
-
-
+/* NVS'den Veri Oku (Cihaz ilk açıldığında çalışır)
 */
+void init_config_from_nvs(void) {
+    nvs_handle_t my_handle;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &my_handle);
+    if (err == ESP_OK) {
+        uint16_t val = 0;
+        // poll_rate değerini çekmeye çalış
+        if (nvs_get_u16(my_handle, "poll_rate", &val) == ESP_OK) {
+            config_poll_interval = val;
+            ESP_LOGI(TAG, "NVS'den yuklendi Poll Interval: %d", config_poll_interval);
+        } else {
+            ESP_LOGW(TAG, "NVS'de kayit yok, varsayilan kullaniliyor: %d", config_poll_interval);
+        }
+        nvs_close(my_handle);
+    } else {
+        ESP_LOGW(TAG, "NVS bos veya acilamadi, varsayilanlar geçerli.");
+    }
+}
+
+/* JSON Parse ve NVS Kayıt */
+void update_local_variables_from_json(const char *json_string) {
+    cJSON *root = cJSON_Parse(json_string);
+    if (root == NULL) {
+        ESP_LOGE(TAG, "JSON Parse Hatasi");
+        return;
+    }
+
+    cJSON *poll_item = cJSON_GetObjectItem(root, "poll_rate");
+    if (cJSON_IsNumber(poll_item)) {
+        uint16_t new_val = (uint16_t)poll_item->valueint;
+        
+        // Sadece değer değiştiyse işlem yap (Flash ömrünü koru)
+        if (config_poll_interval != new_val) {
+            config_poll_interval = new_val;
+            save_config_to_nvs("poll_rate", config_poll_interval); // Kalıcı hafızaya yaz
+            ESP_LOGI(TAG, "Backend'den guncellendi: %d", config_poll_interval);
+        }
+    }
+    cJSON_Delete(root);
+}
+
+/* MQTT Event Handler */
 static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
 {
     esp_mqtt_event_handle_t event = event_data;
-    esp_mqtt_client_handle_t client = event->client;
-
+    
     switch ((esp_mqtt_event_id_t)event_id) {
-
         case MQTT_EVENT_CONNECTED:
-            ESP_LOGI(TAG, "MQTT Bağlandı, Abone olunuyor...");
-            // Bağlantı kurulduğunda OTA konusuna abone olun
-            esp_mqtt_client_subscribe(client, MQTT_TOPIC_OTA, 0);
+            ESP_LOGI(TAG, "MQTT Baglandi.");
+            esp_mqtt_client_subscribe(mqtt_client, MQTT_TOPIC_OTA, 0);
+            esp_mqtt_client_subscribe(mqtt_client, TOPIC_CONFIG_SET, 0);
+            
+            // Bağlanır bağlanmaz güncel ayarları istenir
+            mqtt_request_config(); 
             break;
 
         case MQTT_EVENT_DATA:
-            ESP_LOGI(TAG, "MQTT Mesaj Geldi Topic: %.*s", event->topic_len, event->topic);
-            
-            // Gelen mesaj OTA ile ilgili mi kontrol et
-            if (strncmp(event->topic, MQTT_TOPIC_OTA, event->topic_len) == 0) {
 
-                //MQTT gelen mesajı kopyala
-                char *message = strndup(event->data, event->data_len);
-                
-                if ( message != NULL ) {
-
-                    if ( strcmp(message, MQTT_RECEIVED_MSG) == 0 ) {
-                        ESP_LOGI(TAG, "OTA Mesajı Alındı: %s",message);
-                        // OTA işlemini tetikle
-                        ota_trigger_flag = true;
-                    } 
-                    else {
-                        ESP_LOGI(TAG, "Bilinmeyen Mesaj: %s", message);
-                    }
-                
-
-                    free(message);
+             char *message = strndup(event->data, event->data_len);
+            if (message) {
+                if (strncmp(event->topic, MQTT_TOPIC_OTA, event->topic_len) == 0) {
+                     if (strstr(message, MQTT_RECEIVED_MSG) != NULL) ota_trigger_flag = true;
                 } 
-                else 
-                {
-                    ESP_LOGE(TAG, "Mesaj kopyalanamadı!");
+                else if (strncmp(event->topic, TOPIC_CONFIG_SET, event->topic_len) == 0) {
+                    update_local_variables_from_json(message);
                 }
+                free(message);
             }
             break;
             
-        default:
-            break;
+        default: break;
     }
 }
 
 /*
-    --- MQTT BAĞLANTI FONKSİYONU ---
+    --- VERİ GÖNDERME FONKSİYONU ---
+    Sensör verilerini JSON formatına çevirip sunucuya gönderir.
+    Backend bunu alıp işleyecek ve cevap dönecektir.
+*/
+void mqtt_send_sensor_data(bool led_state)
+{
+    if (mqtt_client == NULL) return;
 
-    MQTT bağlantısını başlatır ve event handler'ı kaydeder.
-    Bu fonskiyon içerisinde config yapısı gerçek MQTT broker bilgileri ile doldurulur.
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "led_state", led_state);
+    
+    char *json_payload = cJSON_PrintUnformatted(root);
 
+    // Veri kanalına gönder
+    esp_mqtt_client_publish(mqtt_client, TOPIC_TELEMETRY, json_payload, 0, 1, 0);
+    
+    ESP_LOGI(TAG, "Veri gonderildi: %s", json_payload);
+
+    cJSON_Delete(root);
+    free(json_payload);
+}
+
+
+/*
+    --- KONFİGÜRASYON İSTEĞİ FONKSİYONU ---
+    Sunucudan güncel konfigürasyon verilerini talep eder.
 
 */
+void mqtt_request_config(void)
+{
+    if (mqtt_client == NULL) return;
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "cmd", "get_config");
+
+    char *json_payload = cJSON_PrintUnformatted(root);
+
+    // İstek kanalına gönder
+    esp_mqtt_client_publish(mqtt_client, TOPIC_CONFIG_GET, json_payload, 0, 1, 0);
+    
+    ESP_LOGI(TAG, "Config istegi atildi.");
+
+    cJSON_Delete(root);
+    free(json_payload);
+}
+
+
 
 void mqtt_app_start(void)
 {
     esp_mqtt_client_config_t mqtt_cfg = {
         .broker.address.uri = MQTT_BROKER_URI,
         .broker.address.port = MQTT_PORT,
-
-        //.credentials.username = MQTT_USERNAME,
-        //.credentials.authentication.password = MQTT_PASSWORD,
     };
 
-    // MQTT istemcisini başlat
-    esp_mqtt_client_handle_t client = esp_mqtt_client_init(&mqtt_cfg);
-    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
-
-    // Başlat
-    esp_mqtt_client_start(client);
+    mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
+    esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
+    esp_mqtt_client_start(mqtt_client);
 }

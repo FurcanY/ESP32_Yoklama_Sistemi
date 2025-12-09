@@ -107,3 +107,58 @@ Bu daha sonra profesyonel bir yaklaşım ile değiştirilmelidir.
 Daha profesyonel bir yaklaşım için:
     [BAKINIZ!](/docs/FreeRTOS_Queue.md)
 
+
+---
+
+
+#### LOCAL HOST ile MQTT Broker kullanımı:
+
+Bu kullanım senaryosu yerel bilgisayarında senaryoları denememiz için çok uygundur.
+
+Bilgisayarımmıza Mosquitto MQTT Broker servisini kuruyoruz.
+
+```
+netstat -ano | findstr ":1883"
+
+```
+
+Kurduktan sonra bu komutu cmd'ye yazıyoruz. Bu komut ile hangi ip'de mqtt broker var öğreniriz.
+
+```
+    TCP    0.0.0.0:1883           0.0.0.0:0              LISTENING       17868
+    TCP    [::]:1883              [::]:0                 LISTENING       17868 
+```
+
+Aldığımız sonuca göre localhost'da 0.0.0.0 yani tüm ağ arayüzlerinde 1883 portunda dinleme yapıyor.
+
+Bu pek sağlıklı değil, bunun yerine mosquitto config dosyasında bazı düzenlemeler yapalım
+
+##### Localhost'daki mosquitto ip adresini düzeltme
+
+`C:\Program Files\Mosquitto\` yolundaki `mosquitto.conf` dosyasını yönetici olarak çalıştırın ve içerisinde şu kodları yazın:
+
+```
+    bind_address 10.197.1.198
+    port 1883
+```
+
+Daha sonra bu yolda bir powershell penceresi açın ve bu komutları sırayla girin:
+
+`start cmd -Verb RunAs`
+
+açılan cmd ekranında mosquitto'yu tekrar çalıştırın.
+
+`net stop mosquitto`
+`net start mosquitto`
+
+daha sonra cmd üzerinden `netstat -ano | findstr ":1883"` komutunu tekrar girerek kontrol edelim.
+
+sonuç: `TCP    10.197.1.198:1883      0.0.0.0:0              LISTENING       4936`
+
+En son olarak MQTT Explorer uygulaması ile giriş yapalım. Artık Yerel MQTT sunucu üzerinden publish yapabiliriz.
+
+---
+
+
+
+

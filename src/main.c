@@ -21,13 +21,15 @@
 // MQTT için gereli ayarlar
 #include "mqtt_client.h"
 #include "mqttManager.h"
-void check_mqtt_update(void);
 
 // OTA işlemleri için gerekli ayarlar 
 #include "ota_manager.h"
 
 // Wifi işlemleri için gerekli ayarlar
 #include "wifi_manager.h"
+
+extern EventGroupHandle_t s_wifi_event_group;
+#define WIFI_CONNECTED_BIT BIT0
 
 // Veritabanı işlemleri için gerekli ayarlar
 #include "db_manager.h"
@@ -36,6 +38,7 @@ void check_mqtt_update(void);
 void main_func(void);
 void ota_initialize(void);
 void nvs_initialize(void);
+void check_mqtt_update(void);
 
 static const char *TAG = "ESP_32_MAIN";
 
@@ -43,22 +46,21 @@ static const char *TAG = "ESP_32_MAIN";
 void app_main(void) {
 
     /*
-        OTA İŞLEMLERİ
-        1. Sistem Başlatma (NVS ve Wifi)
-        2. Doğrulama (Güncelleme sonrası crash olmadıysa onaylar)
-        3. Güncelleme Kontrolü (MQTT ile tetiklenecek)
-
-
-        DATABASE İŞLEMLERİ
-        1. db_initialize ile NVS başlatılır.
-
-
+        OTA, MQTT, NVS ve WIFI işlemleri başlatılır.
         LÜTFEN KODLARINIZI main_func FONKSİYONUNUN İÇİNE YAZINIZ.
-    
+
+
+        NOT:
+            OTA initialize içerisinde wifi_init_sta çağrılıyor.
+            Wifi manager içerisinde EventGroup aktif edilir
+            Bu sayede wifi bağlantısı olmadan devam edilmez.
     */
     nvs_initialize(); //NVS başlatır.
+    init_config_from_nvs(); // NVS'den config ayarlarını yükler
     ota_initialize(); // OTA işlemleri başlatılır
     mqtt_app_start(); // MQTT başlatılır
+
+    
     main_func();      // Kullanıcı kodları bu fonksiyonun içine yazılacak
 }
 
@@ -72,24 +74,24 @@ void main_func(void) {
     gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
 
     while(1) {
-        // MQTT ile OTA güncelleme kontrolü (şu anlık pooling)
+        // MQTT ile OTA güncelleme kontrolü (şu anlık polling)
         check_mqtt_update();
 
         // LED YAK
         ESP_LOGI(TAG, "LED 1");
         gpio_set_level(BLINK_GPIO, 1);
-
+        mqtt_send_sensor_data(true); // "LED YANDI" bilgisini gönder
         // veritabanı gönderimi
-        update_variable_bool("LED",true);
-        vTaskDelay(10000 / portTICK_PERIOD_MS);
+
+        vTaskDelay(pdMS_TO_TICKS(config_poll_interval));
 
         // LED SONDUR
         ESP_LOGI(TAG, "LED 0");
         gpio_set_level(BLINK_GPIO, 0);
+        mqtt_send_sensor_data(false); // "LED SONDU" bilgisini gönder
 
         // veritabanı gönderimi
-        update_variable_bool("LED",false);
-        vTaskDelay(10000 / portTICK_PERIOD_MS);
+        vTaskDelay(pdMS_TO_TICKS(config_poll_interval));
     }
 
 
@@ -111,7 +113,16 @@ void ota_initialize(void) {
     // Station olarak wifi başlat   
     wifi_init_sta();
 
-    vTaskDelay(3000 / portTICK_PERIOD_MS);
+    // EventGroup'ta WIFI_CONNECTED_BIT (BIT0) set edilene kadar bekle
+    // portMAX_DELAY: Sonsuza kadar bekle
+    xEventGroupWaitBits(s_wifi_event_group,
+                        WIFI_CONNECTED_BIT,
+                        pdFALSE,
+                        pdFALSE,
+                        portMAX_DELAY);
+
+    ESP_LOGI(TAG, "Wifi baglandi, islemlere devam ediliyor...");
+
 
     // 2. Doğrulama (Güncelleme sonrası crash olmadıysa onaylar)
     const esp_partition_t *running = esp_ota_get_running_partition();

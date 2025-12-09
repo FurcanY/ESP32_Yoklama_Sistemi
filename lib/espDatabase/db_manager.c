@@ -20,23 +20,12 @@ static void _send_json_package(cJSON *json_root);
 static void _send_http_string(const char *key, const char *value);
 static void _send_http_bool(const char *key, bool value);
 
-// --- YARDIMCI FONKSİYON: WiFi Kontrolü ---
-static bool is_wifi_connected() {
-    wifi_ap_record_t ap_info;
-    // Eğer istasyona bağlıysa ESP_OK döner
-    return (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK);
-}
 
-// ---------------------------------------------------------
-// 1. GİZLİ GÖNDERİCİ (PRIVATE)
-// ---------------------------------------------------------
+
+
+
 static void _send_json_package(cJSON *json_root) {
     
-    // GÜVENLİK 1: WiFi yoksa hiç deneme, yoksa cihaz takılabilir/yavaşlar
-    if (!is_wifi_connected()) {
-        ESP_LOGW(TAG, "WiFi bagli degil! Log gonderilemedi.");
-        return;
-    }
 
     char *post_data = cJSON_PrintUnformatted(json_root);
     
@@ -86,9 +75,7 @@ static void _send_json_package(cJSON *json_root) {
     free(post_data);
 }
 
-// ---------------------------------------------------------
-// 2. ARA KATMAN (PRIVATE)
-// ---------------------------------------------------------
+
 static void _send_http_string(const char *key, const char *value) {
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) return; // Bellek kontrolü
@@ -113,9 +100,7 @@ static void _send_http_bool(const char *key, bool value) {
     cJSON_Delete(root); 
 }
 
-// ---------------------------------------------------------
-// 3. ANA FONKSİYONLAR (PUBLIC)
-// ---------------------------------------------------------
+
 void update_variable_string (const char* key, const char *value){
     nvs_handle_t my_handle;
     char saved_str[64] = {0}; // Boyutu büyüttük
