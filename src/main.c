@@ -43,6 +43,7 @@ void check_mqtt_update(void);
 static const char *TAG = "ESP_32_MAIN";
 
 
+
 void app_main(void) {
 
     /*
@@ -60,12 +61,30 @@ void app_main(void) {
     ota_initialize(); // OTA işlemleri başlatılır
     mqtt_app_start(); // MQTT başlatılır
 
-    
+
     main_func();      // Kullanıcı kodları bu fonksiyonun içine yazılacak
 }
 
+
+//-------- MAIN FUNC Ayarları --------
+
 #include "driver/gpio.h"
 #define BLINK_GPIO 2
+#define BUTTON_GPIO 4
+
+
+#define LED_BIT     0   // states değişkeninin 0. biti LED durumu için
+#define BUTTON_BIT  1   // states değişkeninin 1. biti BUTON durumu için
+#define LAST_BUTTON_BIT 2  // Önceki buton durumu için
+
+
+static uint8_t states = 0x00;
+
+#define SET_BIT(var, bit)   ((var) |= (1 << (bit)))
+#define CLEAR_BIT(var, bit) ((var) &= ~(1 << (bit)))
+#define TOGGLE_BIT(var, bit) ((var) ^= (1 << (bit)))
+#define GET_BIT(var, bit)   (((var) >> (bit)) & 0x01)
+
 
 void main_func(void) {
     // KULLANICI KODLARI BU FONKSİYONUN İÇİNE YAZILACAK
@@ -73,25 +92,55 @@ void main_func(void) {
     gpio_reset_pin(BLINK_GPIO);
     gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
 
+    gpio_set_direction(BUTTON_GPIO, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(BUTTON_GPIO, GPIO_PULLUP_ONLY); // Dahili pull-up
+
+    // başlangıçta LED kapalı
+    gpio_set_level(BLINK_GPIO, 0);
+    CLEAR_BIT(states, BLINK_GPIO);
+
     while(1) {
         // MQTT ile OTA güncelleme kontrolü (şu anlık polling)
         check_mqtt_update();
 
-        // LED YAK
-        ESP_LOGI(TAG, "LED 1");
-        gpio_set_level(BLINK_GPIO, 1);
-        mqtt_send_sensor_data(true); // "LED YANDI" bilgisini gönder
-        // veritabanı gönderimi
+        // Buton durumunu oku (Pull-up olduğu için basılıyken 0)
+        uint8_t current_button_state = gpio_get_level(BUTTON_GPIO);
+        
+        // Önceki buton durumunu al
+        uint8_t last_button_state = GET_BIT(states, LAST_BUTTON_BIT);
+        
+        // Buton durumunu güncelle
+        if (current_button_state == 0) { // Buton BASILI
+            SET_BIT(states, BUTTON_BIT);
+        } else { // Buton BIRAKILMIŞ
+            CLEAR_BIT(states, BUTTON_BIT);
+        }
+        
+        // BUTON BASMA ANI TESPİTİ (Falling Edge: 1 -> 0)
+        // Eğer önceki durum HIGH (1) ve şimdi LOW (0) ise butona basılmış demektir
+        if (last_button_state == 1 && current_button_state == 0) {
+            // LED durumunu DEĞİŞTİR (toggle)
+            TOGGLE_BIT(states, LED_BIT);
+            
+            // LED'i güncelle
+            gpio_set_level(BLINK_GPIO, GET_BIT(states, LED_BIT));
 
-        vTaskDelay(pdMS_TO_TICKS(config_poll_interval));
+            // led state bitine göre MQTT ile veri gönder
+            GET_BIT(states, LED_BIT) ? mqtt_send_sensor_data(true) : mqtt_send_sensor_data(false);
 
-        // LED SONDUR
-        ESP_LOGI(TAG, "LED 0");
-        gpio_set_level(BLINK_GPIO, 0);
-        mqtt_send_sensor_data(false); // "LED SONDU" bilgisini gönder
+        }
+        
+        // Önceki buton durumunu kaydet
+        if (current_button_state == 0) {
+            SET_BIT(states, LAST_BUTTON_BIT);
+        } else {
+            CLEAR_BIT(states, LAST_BUTTON_BIT);
+        }
+        
+        // Küçük bekleme (debounce için)
+        vTaskDelay(50 / portTICK_PERIOD_MS);
+    
 
-        // veritabanı gönderimi
-        vTaskDelay(pdMS_TO_TICKS(config_poll_interval));
     }
 
 
