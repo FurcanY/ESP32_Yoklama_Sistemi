@@ -49,6 +49,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,int32_t ev
         if (system_event_group) {
             xEventGroupClearBits(system_event_group, WIFI_CONNECTED_BIT);
             xEventGroupSetBits  (system_event_group, WIFI_DISCONNECTED_BIT);
+
+            xEventGroupClearBits(system_event_group, ALL_INITIALIZED_BIT);
         }
     } 
 

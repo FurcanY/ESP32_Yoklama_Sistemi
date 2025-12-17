@@ -205,7 +205,10 @@ void system_initialize(void){
         }
     }
     // ilk başlangıçta OTA Update  check yapılır.
-    ota_update_check();
+    /*  Test için kapalı
+        ota_update_check();
+    */
+    
 
     xEventGroupWaitBits(system_event_group,
                         OTA_READY_BIT,
@@ -230,9 +233,14 @@ void system_initialize(void){
         ESP_LOGI(TAG, "MQTT baglantisi gerceklesti");
     } else {
         ESP_LOGW(TAG, "MQTT baglantisi zaman asimi. Sistem tekrar baslatiliyor.");
+
         esp_restart();
     }
 
     ESP_LOGI(TAG, "Gerekli baglantilar gerceklestirildi.");
+    ESP_LOGI(TAG, "Main function'a geciliyor...");
+
+    // sistem initialize edildi.
+    xEventGroupSetBits(system_event_group,ALL_INITIALIZED_BIT);
 
 }

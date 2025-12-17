@@ -23,10 +23,13 @@ void system_event_init(void){
             xEventGroupClearBits(system_event_group,BLE_CONNECTED_BIT);
             xEventGroupSetBits (system_event_group,BLE_DISCONNECTED_BIT);
 
-            xEventGroupClearBits (system_event_group,OTA_READY_BIT);
+            // şu anda versiyon kontrol test için kapalı
+            xEventGroupSetBits (system_event_group,OTA_READY_BIT);
 
             xEventGroupClearBits(system_event_group,MQTT_CONNECTED_BIT);
             xEventGroupSetBits (system_event_group,MQTT_DISCONNECTED_BIT);
+
+            xEventGroupClearBits(system_event_group,ALL_INITIALIZED_BIT);
 
         }
         else 

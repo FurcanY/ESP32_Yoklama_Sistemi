@@ -6,9 +6,19 @@
 
 #include "handle_manager.h"
 
-// Extern global değişkenler
+// NVS ile kaydedilecek verilerin daha kontrol edilebilir olması için struct kullanılır.
+typedef struct {
+
+    char device_id[32];
+    uint16_t mqtt_timeout_ms;
+    uint8_t retry_count;
+
+} device_config_t;
+
+// değişken bildirme
 extern volatile bool ota_trigger_flag;
-extern uint16_t config_poll_interval;
+extern device_config_t g_config;
+
 
 // Fonksiyonlar
 void mqtt_app_start(void);

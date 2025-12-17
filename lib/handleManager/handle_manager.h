@@ -34,7 +34,8 @@
 #define BLE_DISCONNECTED_BIT    (1 << 4)
 #define OTA_READY_BIT           (1 << 5)
 #define MQTT_CONNECTED_BIT      (1 << 6)     
-#define MQTT_DISCONNECTED_BIT   (1 << 7)    
+#define MQTT_DISCONNECTED_BIT   (1 << 7)
+#define ALL_INITIALIZED_BIT     (1 << 8)    
 
 
 /* TUM SISTEM ICIN EVENT GROUP */
