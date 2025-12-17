@@ -28,39 +28,26 @@
 // Wifi işlemleri için gerekli ayarlar
 #include "wifi_manager.h"
 
-extern EventGroupHandle_t s_wifi_event_group;
-#define WIFI_CONNECTED_BIT BIT0
+// Event Group Handle için gerekli ayarlar
+#include "handle_manager.h"
 
-// Veritabanı işlemleri için gerekli ayarlar
-#include "db_manager.h"
-
+// Main func ayarları
+static const char *TAG = "ESP_32_MAIN";
 
 void main_func(void);
-void ota_initialize(void);
-void nvs_initialize(void);
 void check_mqtt_update(void);
-
-static const char *TAG = "ESP_32_MAIN";
+void system_initialize(void);
 
 
 
 void app_main(void) {
 
     /*
-        OTA, MQTT, NVS ve WIFI işlemleri başlatılır.
+        NVS, WIFI, BLUETOOTH, OTA ve MQTT sistemleri baslatilir.
         LÜTFEN KODLARINIZI main_func FONKSİYONUNUN İÇİNE YAZINIZ.
 
-
-        NOT:
-            OTA initialize içerisinde wifi_init_sta çağrılıyor.
-            Wifi manager içerisinde EventGroup aktif edilir
-            Bu sayede wifi bağlantısı olmadan devam edilmez.
     */
-    nvs_initialize(); //NVS başlatır.
-    init_config_from_nvs(); // NVS'den config ayarlarını yükler
-    ota_initialize(); // OTA işlemleri başlatılır
-    mqtt_app_start(); // MQTT başlatılır
-
+    system_initialize();
 
     main_func();      // Kullanıcı kodları bu fonksiyonun içine yazılacak
 }
@@ -145,52 +132,7 @@ void main_func(void) {
 
 
 }
-void nvs_initialize(void){
 
-    // 1. Sistem Başlatma (NVS ve Wifi)
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase()); 
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
-
-}
-
-void ota_initialize(void) {
-
-    // Station olarak wifi başlat   
-    wifi_init_sta();
-
-    // EventGroup'ta WIFI_CONNECTED_BIT (BIT0) set edilene kadar bekle
-    // portMAX_DELAY: Sonsuza kadar bekle
-    xEventGroupWaitBits(s_wifi_event_group,
-                        WIFI_CONNECTED_BIT,
-                        pdFALSE,
-                        pdFALSE,
-                        portMAX_DELAY);
-
-    ESP_LOGI(TAG, "Wifi baglandi, islemlere devam ediliyor...");
-
-
-    // 2. Doğrulama (Güncelleme sonrası crash olmadıysa onaylar)
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    esp_ota_img_states_t ota_state;
-    if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
-        if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
-            ESP_LOGI(TAG, "Sistem kararlı, güncelleme onaylandı.");
-            // düzgün çalışmasını onayla
-            esp_ota_mark_app_valid_cancel_rollback();
-        }
-    }
-
-    vTaskDelay(3000 / portTICK_PERIOD_MS);
-    // 3. Güncelleme Kontrolu:
-    // Güncelleme kontrolü artık MQTT mesajı ile tetiklenecektir.
-    // ota_trigger_flag = true olursa güncelleme mesajı gelmiş ve güncelleme kontrolü yapılabilir anlamındadır.
-
-
-}
 
 void check_mqtt_update(void) {
 
@@ -200,4 +142,97 @@ void check_mqtt_update(void) {
         ota_update_check();
         ota_trigger_flag = false; // Bayrağı sıfırla
     }
+}
+
+void system_initialize(void){
+
+    // EVENT GROUP INITIALIZE
+
+    ESP_LOGI (TAG,"event group system baslatiliyor...");
+    system_event_init();
+
+
+    // NVS INITIALIZE
+    
+    ESP_LOGI (TAG,"NVS system baslatiliyor...");
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase()); 
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
+    // nvs'de tutulan değerler de başlatılır
+    init_config_from_nvs();
+
+    xEventGroupSetBits(system_event_group,NVS_READY_BIT);
+
+
+    // WIFI INITIALIZE
+    ESP_LOGI (TAG,"WIFI baslatiliyor...");
+    wifi_init_sta();
+
+    // EventGroup'ta WIFI_CONNECTED_BIT (BIT0) set edilene kadar bekle
+    // portMAX_DELAY: Sonsuza kadar bekle
+    EventBits_t bits = xEventGroupWaitBits(system_event_group,
+                        WIFI_CONNECTED_BIT,
+                        pdFALSE,
+                        pdFALSE,
+                        portMAX_DELAY);
+    
+    if (bits & WIFI_CONNECTED_BIT) {
+        ESP_LOGI(TAG,"Wifi baglantisi gerceklesti");
+    }
+    else {
+        ESP_LOGE(TAG,"Wifi baglantisi zaman asimi. Sistem tekrar baslatiliyor.");
+        esp_restart();
+    }
+
+    //bluetooth gelecek
+
+
+    // OTA INITIALIZE
+
+    ESP_LOGI (TAG,"OTA baslatiliyor...");
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t ota_state;
+
+    if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
+        if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+            ESP_LOGI(TAG, "Sistem kararlı, güncelleme onaylandı.");
+            // düzgün çalışmasını onayla
+            esp_ota_mark_app_valid_cancel_rollback();
+        }
+    }
+    // ilk başlangıçta OTA Update  check yapılır.
+    ota_update_check();
+
+    xEventGroupWaitBits(system_event_group,
+                        OTA_READY_BIT,
+                        pdFALSE,
+                        pdFALSE,
+                        portMAX_DELAY);                    
+
+    //MQTT INITIALIZE
+    
+    ESP_LOGI (TAG,"MQTT baslatiliyor...");
+    mqtt_app_start();
+    
+    bits = xEventGroupWaitBits(
+        system_event_group,
+        MQTT_CONNECTED_BIT,
+        pdFALSE,    // Bitleri clear etme
+        pdFALSE,    // Tüm bitler değil
+        pdMS_TO_TICKS(15000)  // 15 saniye MQTT timeout
+    );
+    
+    if (bits & MQTT_CONNECTED_BIT) {
+        ESP_LOGI(TAG, "MQTT baglantisi gerceklesti");
+    } else {
+        ESP_LOGW(TAG, "MQTT baglantisi zaman asimi. Sistem tekrar baslatiliyor.");
+        esp_restart();
+    }
+
+    ESP_LOGI(TAG, "Gerekli baglantilar gerceklestirildi.");
+
 }

@@ -6,6 +6,9 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 
+// event group handle 
+#include "handle_manager.h"
+
 static const char *TAG = "MQTT_MANAGER";
 static esp_mqtt_client_handle_t mqtt_client = NULL;
 
@@ -14,11 +17,13 @@ uint16_t config_poll_interval = 5000; // Varsayılan değer
 
 
 
-/* NVS'e Veri Yaz (Backend'den yeni ayar gelince çalışır)
-*/
+
+
+/* NVS'e Veri Yaz (Backend'den yeni ayar gelince çalışır) */
 void save_config_to_nvs(const char* key, uint16_t value) {
     nvs_handle_t my_handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &my_handle);
+
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS Acilamadi (%s)", esp_err_to_name(err));
         return;
@@ -32,8 +37,7 @@ void save_config_to_nvs(const char* key, uint16_t value) {
     nvs_close(my_handle);
 }
 
-/* NVS'den Veri Oku (Cihaz ilk açıldığında çalışır)
-*/
+/* NVS'den Veri Oku (Cihaz ilk açıldığında çalışır) */
 void init_config_from_nvs(void) {
     nvs_handle_t my_handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &my_handle);
@@ -85,8 +89,15 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             esp_mqtt_client_subscribe(mqtt_client, MQTT_TOPIC_OTA, 0);
             esp_mqtt_client_subscribe(mqtt_client, TOPIC_CONFIG_SET, 0);
             
+            // Bağlandığı zaman bitler set clear edilmeli
+            if (system_event_group){
+                xEventGroupSetBits(system_event_group, MQTT_CONNECTED_BIT);
+                xEventGroupClearBits(system_event_group, MQTT_DISCONNECTED_BIT);
+            }
+
             // Bağlanır bağlanmaz güncel ayarları istenir
             mqtt_request_config(); 
+
             break;
 
         case MQTT_EVENT_DATA:
@@ -102,7 +113,17 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 free(message);
             }
             break;
+        
+        case MQTT_EVENT_DISCONNECTED:
+            ESP_LOGI(TAG, "MQTT bağlantısı kesildi");
+            // Bağlantı kesildiğinde bitler set clear edilmeli.
             
+            if (system_event_group) {
+                xEventGroupSetBits(system_event_group, MQTT_DISCONNECTED_BIT);
+                xEventGroupClearBits(system_event_group, MQTT_CONNECTED_BIT);
+            }
+            break;
+
         default: break;
     }
 }
@@ -158,6 +179,7 @@ void mqtt_request_config(void)
 
 void mqtt_app_start(void)
 {
+
     esp_mqtt_client_config_t mqtt_cfg = {
         .broker.address.uri = MQTT_BROKER_URI,
         .broker.address.port = MQTT_PORT,

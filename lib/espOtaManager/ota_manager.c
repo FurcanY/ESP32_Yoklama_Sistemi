@@ -17,6 +17,9 @@
 #include "config.h" 
 
 
+// event group handle
+#include "handle_manager.h"
+
 static const char *TAG = "OTA_MANAGER";
 char new_version_tag[32] = {0};     // yeni firmware versiyonunu saklar
 char download_url[256] = {0};       // firmware indirme url'sini saklar
@@ -106,12 +109,15 @@ esp_err_t _http_event_handler_ota(esp_http_client_event_t *evt) {
         esp_http_client_set_header(evt->client, "Authorization", auth_header);
         // GitHub'dan ikili dosya (binary) formatında veri almak için Accept header'ı ayarlanır.
         esp_http_client_set_header(evt->client, "Accept", "application/octet-stream");
+
+        //
     } 
 
     else if (evt->event_id == HTTP_EVENT_REDIRECT) {
         // Yönlendirme durumunda Authorization header'ını kaldırırız.
         esp_http_client_set_header(evt->client, "Authorization", NULL);
     }
+
 
     return ESP_OK;
 }
@@ -144,7 +150,7 @@ esp_err_t _http_event_handler_ota(esp_http_client_event_t *evt) {
 
 */
 esp_err_t check_github_update() {
-    ESP_LOGI(TAG, "GitHub versiyon konttrolü yapılıyıor.");
+    ESP_LOGI(TAG, "GitHub versiyon kontrolü yapiliyor.");
 
     esp_http_client_config_t config = {
         .url = GITHUB_REPO_URL, .method = HTTP_METHOD_GET, .crt_bundle_attach = esp_crt_bundle_attach,
@@ -225,6 +231,8 @@ esp_err_t check_github_update() {
 */
 void run_ota_with_progress() {
 
+
+    
     ESP_LOGI(TAG, "Güncelleme Başlatılıyor. URL: %s", download_url);
 
     esp_http_client_config_t config = {
@@ -240,13 +248,14 @@ void run_ota_with_progress() {
     esp_https_ota_handle_t ota_handle = NULL;
     
 
-    // OTA işlemi başlatılır ( ota_handle gerçek değerini burada alır.
+    // OTA işlemi başlatılır ( ota_handle gerçek değerini burada alır. )
     // bir ota başlat ve handle'ı benim verdiğim pointer'ıma yaz.
     esp_err_t err = esp_https_ota_begin(&ota_config, &ota_handle);
 
     if (err != ESP_OK) 
     { 
         ESP_LOGE(TAG, "OTA Başlatılamadı"); 
+        
         return; 
     }
 
@@ -304,10 +313,22 @@ void ota_update_check(void) {
         if (strcmp(new_version_tag, SOFTWARE_VERSION) != 0) {
             ESP_LOGW(TAG, "YENİ GÜNCELLEME VAR: %s. Güncelleme başlatılıyor", new_version_tag);
             // alınan yeni sürümün OTA işlemi başlatılır.
+
+            //  OTA event handle group 
+            // OTA_READY_BIT ilk başta 1 olur, güncelleme başladığında 0 olur
+            // güncelleme yaparken main.c içerisinde başka işlem yapılmaz.
+
+            if (system_event_group) {
+                xEventGroupClearBits(system_event_group,OTA_READY_BIT);
+            }
             run_ota_with_progress();
         } 
         else {
             ESP_LOGI(TAG, "Sistem güncel.");
+            // sistem kontrol yaptıktan sonra OTA_READY_BIT 1 yapılır.
+            if (system_event_group) {
+                xEventGroupSetBits(system_event_group,OTA_READY_BIT);
+            }
         }
     }
 
