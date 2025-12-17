@@ -2,7 +2,7 @@
 #define OTA_MANAGER_H
 
 #include "esp_err.h"
-
+#include "handle_manager.h"
 // Değişkenleri dışarıdan okunabilir yapıyoruz
 extern char new_version_tag[32];
 

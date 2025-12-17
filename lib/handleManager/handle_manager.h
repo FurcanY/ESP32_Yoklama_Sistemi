@@ -1,8 +1,7 @@
 #ifndef HANDLE_MANAGER_H
 #define HANDLE_MANAGER_H
 
-/* Gerekli fonksiyonlar */
-
+#include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "esp_log.h"
 
