@@ -23,6 +23,7 @@ extern device_config_t g_config;
 // Fonksiyonlar
 void mqtt_app_start(void);
 void mqtt_send_sensor_data(bool led_state);
+void get_last_sensor_data_from_nvs(void);
 void mqtt_request_config(void);
 
 // NVS İşlemleri

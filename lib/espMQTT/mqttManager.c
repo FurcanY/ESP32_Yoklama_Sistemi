@@ -7,6 +7,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include <string.h>
+#include "time.h"
 
 // ayarların olduğu dosya
 #include "config.h"
@@ -209,6 +210,63 @@ static void mqtt_event_handler(void *handler_args,
     }
 }
 
+/* ===================== NVS DATA KAYDETME ===================== */
+
+/* Son sensor verisini NVS'e kaydeder */
+static void save_last_sensor_data_to_nvs(bool led_state)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS acilamadi (%s)", esp_err_to_name(err));
+        return;
+    }
+
+    // LED durumunu kaydet
+    err = nvs_set_u8(h, "last_led_state", led_state ? 1 : 0);
+    
+    // Zaman damgasını kaydet
+    time_t now = time(NULL);
+    err = nvs_set_i64(h, "last_sensor_time", now);
+    
+    // Değişiklikleri kaydet
+    nvs_commit(h);
+    nvs_close(h);
+    
+    ESP_LOGD(TAG, "Son sensor verisi kaydedildi: LED=%d", led_state);
+}
+
+/* Son sensor verisini NVS'ten okur */
+void get_last_sensor_data_from_nvs(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &h);
+    if (err != ESP_OK) {
+        ESP_LOGE (TAG,"HATA olustu %s", esp_err_to_name(err));
+        return;
+    }
+
+
+    uint8_t led_state = 0;
+    err = nvs_get_u8(h, "last_led_state", &led_state);
+    if (err != ESP_OK) {
+        ESP_LOGE (TAG,"HATA olustu %s", esp_err_to_name(err));
+        return;
+    }
+
+
+    int64_t now = 0;
+    err = nvs_get_i64(h, "last_sensor_time", &now);
+    if (err != ESP_OK) {
+        ESP_LOGE (TAG,"HATA olustu %s", esp_err_to_name(err));
+        return;
+    }
+
+    ESP_LOGI (TAG,"Son sensor verisi : %d, time= %d",led_state,now);
+    nvs_close(h);
+}
+
+
 /* ===================== MQTT VERİ GÖNDERME ===================== */
 // şu anlık deneme amaçlı sadece led'in durumu gönderiliyor.
 
@@ -223,11 +281,16 @@ void mqtt_send_sensor_data(bool led_state)
     char *json_payload = cJSON_PrintUnformatted(root);
     esp_mqtt_client_publish(mqtt_client, TOPIC_DATA, json_payload, 0, 1, 0);
 
+    // Son sensor verisini NVS'e kaydet
+    save_last_sensor_data_to_nvs(led_state);
+
     ESP_LOGI(TAG, "Veri gonderildi: %s", json_payload);
 
     cJSON_Delete(root);
     free(json_payload);
 }
+
+
 
 /* ===================== CONFIG İSTEĞİ ===================== */
 /*
