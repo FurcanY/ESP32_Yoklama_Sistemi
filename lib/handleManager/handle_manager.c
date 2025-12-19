@@ -24,6 +24,7 @@ void system_event_init(void){
             xEventGroupSetBits (system_event_group,BLE_DISCONNECTED_BIT);
 
             // şu anda versiyon kontrol test için kapalı
+            ESP_LOGI(TAG,"test icin su anda OTA KONTROL KAPALIDIR!");
             xEventGroupSetBits (system_event_group,OTA_READY_BIT);
 
             xEventGroupClearBits(system_event_group,MQTT_CONNECTED_BIT);

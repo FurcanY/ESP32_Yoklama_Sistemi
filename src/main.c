@@ -28,6 +28,9 @@
 // Wifi işlemleri için gerekli ayarlar
 #include "wifi_manager.h"
 
+// Bluetooth işlemleri için gerekli ayarlar
+#include "bluetooth_manager.h"
+
 // Event Group Handle için gerekli ayarlar
 #include "handle_manager.h"
 
@@ -72,9 +75,9 @@ static uint8_t states = 0x00;
 #define TOGGLE_BIT(var, bit) ((var) ^= (1 << (bit)))
 #define GET_BIT(var, bit)   (((var) >> (bit)) & 0x01)
 
-
+//---- KULLANICI KODLARI BU FONKSİYONUN İÇİNE YAZILACAK ----
 void main_func(void) {
-    // KULLANICI KODLARI BU FONKSİYONUN İÇİNE YAZILACAK
+
 
     gpio_reset_pin(BLINK_GPIO);
     gpio_set_direction(BLINK_GPIO, GPIO_MODE_OUTPUT);
@@ -89,6 +92,7 @@ void main_func(void) {
     while(1) {
         // MQTT ile OTA güncelleme kontrolü (şu anlık polling)
         check_mqtt_update();
+        EventBits_t status = xEventGroupGetBits(system_event_group);
 
         // Buton durumunu oku (Pull-up olduğu için basılıyken 0)
         uint8_t current_button_state = gpio_get_level(BUTTON_GPIO);
@@ -112,8 +116,15 @@ void main_func(void) {
             // LED'i güncelle
             gpio_set_level(BLINK_GPIO, GET_BIT(states, LED_BIT));
 
-            // led state bitine göre MQTT ile veri gönder
-            GET_BIT(states, LED_BIT) ? mqtt_send_sensor_data(true) : mqtt_send_sensor_data(false);
+            //wifi bağlıysa MQTT gönder
+            if ( (status& WIFI_CONNECTED_BIT) && (status & MQTT_CONNECTED_BIT)) {
+
+                mqtt_send_sensor_data(GET_BIT(states, LED_BIT));
+
+            }
+
+            // Son sensor verisini NVS'e kaydet
+            save_last_sensor_data_to_nvs(GET_BIT(states, LED_BIT));
 
         }
         
@@ -125,7 +136,7 @@ void main_func(void) {
         }
         
         // Küçük bekleme (debounce için)
-        vTaskDelay(50 / portTICK_PERIOD_MS);
+        vTaskDelay(70 / portTICK_PERIOD_MS);
     
 
     }
@@ -188,8 +199,25 @@ void system_initialize(void){
         esp_restart();
     }
 
-    //bluetooth gelecek
+    //BLUETOOTH INITIALIZE
+    ESP_LOGI(TAG,"Bluetooth baslatiliyor...");
+    bluetooth_manager_init();
 
+    // EventGroup'ta BLE_CONNECTED_BIT ( set edilene kadar bekle
+    // portMAX_DELAY: Sonsuza kadar bekle
+    bits = xEventGroupWaitBits(system_event_group,
+                        BLE_CONNECTED_BIT,
+                        pdFALSE,
+                        pdFALSE,
+                        portMAX_DELAY);
+    
+    if (bits & BLE_CONNECTED_BIT) {
+        ESP_LOGI(TAG,"Bluetooth baglantisi gerceklesti");
+    }
+    else {
+        ESP_LOGE(TAG,"Bluetooth baglantisi zaman asimi. Sistem tekrar baslatiliyor.");
+        esp_restart();
+    }
 
     // OTA INITIALIZE
 

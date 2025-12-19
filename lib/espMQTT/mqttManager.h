@@ -8,7 +8,7 @@
 
 // NVS ile kaydedilecek verilerin daha kontrol edilebilir olması için struct kullanılır.
 typedef struct {
-
+    char mac_address [18];
     char device_id[32];
     uint16_t mqtt_timeout_ms;
     uint8_t retry_count;
@@ -24,6 +24,7 @@ extern device_config_t g_config;
 void mqtt_app_start(void);
 void mqtt_send_sensor_data(bool led_state);
 void get_last_sensor_data_from_nvs(void);
+void save_last_sensor_data_to_nvs(bool led_state);
 void mqtt_request_config(void);
 
 // NVS İşlemleri
