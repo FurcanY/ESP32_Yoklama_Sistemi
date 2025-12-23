@@ -7,7 +7,7 @@
 #include "cJSON.h"
 #include "stdbool.h"
 #include "esp_wifi.h"
-#include "esp_crt_bundle.h"
+#include <esp_crt_bundle.h>
 #include "db_manager.h"
 
 // Proje ayarları

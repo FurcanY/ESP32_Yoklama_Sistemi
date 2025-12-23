@@ -2,12 +2,12 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "mqtt_client.h"
-#include "cJSON.h"
+#include <cJSON.h>
 #include "nvs_flash.h"
 #include "nvs.h"
 #include <string.h>
 #include "time.h"
-#include "esp_wifi.h"
+
 #include "config.h"
 #include "handle_manager.h"
 #include "esp_mac.h"

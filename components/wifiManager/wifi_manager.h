@@ -8,4 +8,4 @@
 void wifi_init_sta(void);
 
 #endif
-// WIFI_MANAGE
+// WIFI_MANAGER_H
