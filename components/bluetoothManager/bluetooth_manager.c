@@ -20,30 +20,34 @@
 
 // --- UUID VE VERİ AYARLARI ---
 // Flutter'ın tanıması için gerekli olan UUID (Little Endian)
-static uint8_t service_uuid_128[] = {
-    0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
-    0x9e, 0x45, 0xb5, 0x1f, 0x01, 0xc2, 0xaf, 0x4f
-};
+// static uint8_t service_uuid_128[] = {
+//     0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
+//     0x9e, 0x45, 0xb5, 0x1f, 0x01, 0xc2, 0xaf, 0x4f
+// };
 
 // Yayınlanacak Veri Paketi
 static uint8_t raw_adv_data[] = {
-    // Flags: Genelde 0x06 (General Discoverable + BR/EDR Not Supported)
-    0x02, 0x01, 0x06,
-    
-    // 128-bit Service UUID
-    0x11, 0x07, 
-    0x4b, 0x91, 0x31, 0xc3, 0xc9, 0xc5, 0xcc, 0x8f,
-    0x9e, 0x45, 0xb5, 0x1f, 0x01, 0xc2, 0xaf, 0x4f,
+    0x02, 0x01, 0x06,   // Flags
 
-    // Cihaz Adı (İsteğe bağlı)
-    0x0A, 0x0B, 'E', 'S', 'P', '_', 'F', 'U', 'R', 'K', 'A', 'N'
+    // Complete Local Name = "ESP32"
+    0x06, 0x09, 'E','S','P','3','2',
+
+    // 16-bit Service UUID (test için)
+    0x03, 0x03, 0xAA, 0xFE
 };
+
+/*
+adv_type
+Sadece görüp yönlendireceğim	ADV_TYPE_NONCONN_IND
+Sonradan GATT bağlantı kuracağım	ADV_TYPE_IND
+
+*/
 
 // Yayın Parametreleri
 static esp_ble_adv_params_t adv_params = {
     .adv_int_min        = 0x20, // Min aralık
     .adv_int_max        = 0x40, // Max aralık
-    .adv_type           = ADV_TYPE_IND, // Bağlanabilir
+    .adv_type           = ADV_TYPE_NONCONN_IND, // Bağlanabilir
     .own_addr_type      = BLE_ADDR_TYPE_PUBLIC, // Donanım MAC adresini kullan
     .channel_map        = ADV_CHNL_ALL,
     .adv_filter_policy  = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY,
