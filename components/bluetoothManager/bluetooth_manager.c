@@ -67,7 +67,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
                 ESP_LOGE(TAG, "Yayin hatasi: 0x%x", param->adv_start_cmpl.status);
             } else {
 
-                ESP_LOGI(TAG, "YAYIN AKTIF (UUID: 4faf...)");
+                ESP_LOGI(TAG, "YAYIN AKTIF");
 
                 // flag'leri hazirlama
                 xEventGroupClearBits(system_event_group,BLE_DISCONNECTED_BIT);

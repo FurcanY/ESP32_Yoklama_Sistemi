@@ -2,6 +2,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "mqtt_client.h"
+#include "esp_crt_bundle.h"
 #include <cJSON.h>
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -241,15 +242,42 @@ void mqtt_request_config(void)
 
 void mqtt_app_start(void)
 {
-    // Bağlanmadan önce MAC adresini hazırla
-    fetch_and_set_mac_address();
-
+    ESP_LOGI(TAG, "MQTT baslatiliyor... %s", MQTT_BROKER_URI);
+    
+    // .crt_bundle_attach = esp_crt_bundle_attach
+    // bu kod ile manuel sertifika yazmaya gerek kalmadan mqtt broker'a bağlanmayı başardık.
     esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri  = MQTT_BROKER_URI,
-        .broker.address.port = MQTT_PORT,
+        .broker = {
+            .address.uri = MQTT_BROKER_URI,
+            .verification = {
+                .crt_bundle_attach = esp_crt_bundle_attach,
+                .skip_cert_common_name_check = false,
+            },
+            
+        },
+        .credentials = {
+            .client_id = MQTT_CLIENT_ID,
+            .username = MQTT_USERNAME,
+            .authentication.password = MQTT_PASSWORD
+        },
+        .network = {
+            .timeout_ms = 10000,
+            .disable_auto_reconnect = false,
+        },
+        .session = {
+            .keepalive = 60,
+        },
     };
-
+    
+    //config verilerine göre mqtt istemci (client) initialize et
     mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
-    esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
+
+    // olay isleyici : her olay olduğunda hangi fonskiyon çağırılacak onu söyler.
+    esp_mqtt_client_register_event
+                                (mqtt_client,        // hangi client için
+                                ESP_EVENT_ANY_ID,    // hangi eventler için 
+                                mqtt_event_handler,  // hangi fonksiyon kullanılacak
+                                NULL);               // ekstra parametre yok
+    // mqtt istemciyi baslat.
     esp_mqtt_client_start(mqtt_client);
 }
